@@ -3337,7 +3337,18 @@ fn seek_then_source_replacement_does_not_render_late_old_generation() {
         );
         std::thread::yield_now();
     }
-    assert_eq!(output, [[0.75; 2]; 256]);
+    if output[0] != [0.75; 2] {
+        // A replacement may enter at unity or with the 5 ms mixer ramp,
+        // depending on whether the previous graph retained its gain state.
+        // Either path must contain only the new source.
+        const RAMP_FRAMES: usize = 240;
+        for (index, frame) in output.iter().enumerate() {
+            let expected = 0.75 * (index + 1).min(RAMP_FRAMES) as f32 / RAMP_FRAMES as f32;
+            assert!(frame.iter().all(|sample| (*sample - expected).abs() < 2e-6));
+        }
+    } else {
+        assert_eq!(output, [[0.75; 2]; 256]);
+    }
     let replacement_destination = hex_engine::STREAM_PAGE_FRAMES as u64;
     let previous_position = control.status.position.load(Acquire);
     let seek = control
@@ -5791,21 +5802,27 @@ fn mid_arrangement_clip_entry_and_loop_wrap_render_with_zero_starved_callbacks()
     let target_callbacks = ((LOOP_END + PAGE) as usize) / QUANTUM;
     let mut wrapped = false;
     let mut prev_pos = control.status.position.load(Acquire);
+    let mut first_starvation = None;
     for _ in 0..target_callbacks {
         measured_render(&mut data, &mut output);
         let pos = control.status.position.load(Acquire);
+        if control.status.stream_starved_callbacks.load(Relaxed) > starved_after_start {
+            first_starvation.get_or_insert((prev_pos, pos));
+        }
         if pos < prev_pos {
             wrapped = true;
         }
         prev_pos = pos;
         assert!(Instant::now() < deadline, "loop playback timed out");
-        std::thread::sleep(Duration::from_millis(1));
+        // A 256-frame callback at 48 kHz gives the worker 5.33 ms. The
+        // headless loop must not consume content five times faster.
+        std::thread::sleep(Duration::from_secs_f64(QUANTUM as f64 / 48_000.0));
     }
     assert!(wrapped, "playback must wrap across the arrangement loop");
     assert_eq!(
         control.status.stream_starved_callbacks.load(Relaxed) - starved_after_start,
         0,
-        "mid-arrangement clip entries and arrangement loop wrap must incur zero starved callbacks"
+        "mid-arrangement clip entries and arrangement loop wrap must incur zero starved callbacks, first {first_starvation:?}"
     );
 
     assert!(control.retire_audio_candidate_domain(domain));

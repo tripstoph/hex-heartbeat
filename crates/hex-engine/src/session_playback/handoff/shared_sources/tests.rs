@@ -4550,6 +4550,7 @@ fn failed_shared_unmute_render_retries_the_same_fade() {
             .unwrap();
         failed.route_state.routes[route].current_incarnation = u64::MAX;
         failed.route_state.routes[route].pending = Some(crate::session_playback::PendingRoute {
+            committed: false,
             note_chase: crate::NoteChase::On,
             frame: 39,
             beat: BeatTime::ZERO,
@@ -5184,6 +5185,7 @@ fn resumed_live_key_rolls_back_when_later_route_fails() {
         let incarnation = runtime.route_state.routes[route].current_incarnation;
         runtime.route_state.routes[route].current_incarnation = u64::MAX;
         runtime.route_state.routes[route].pending = Some(crate::session_playback::PendingRoute {
+            committed: false,
             note_chase: crate::NoteChase::On,
             frame: 39,
             beat: BeatTime::ZERO,

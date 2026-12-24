@@ -43,6 +43,13 @@ impl EditorView {
                 generation,
             )
         });
+        if self.session_grid.heartbeat.open {
+            return self.heartbeat_panel(
+                route_snapshot.filter(|_| routes_ready),
+                transport_playing,
+                cx,
+            );
+        }
         let available_width = self.workspace_body_width(window);
         crate::editor::device_panel::retire_removed_send_controls(self, cx);
         let pending_send = crate::editor::device_panel::pending_send(self, cx);

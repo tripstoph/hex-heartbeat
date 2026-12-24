@@ -51,6 +51,7 @@ impl EditorView {
             if let Some(reader) = audio.control.take_action_outcomes() {
                 self.audio_pub.retired_action_outcomes = Some(reader);
             }
+            self.session_grid.heartbeat.stop();
         }
         self.recording.gain.audio_lost();
         true

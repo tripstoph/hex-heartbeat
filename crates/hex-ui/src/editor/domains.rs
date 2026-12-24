@@ -176,6 +176,7 @@ impl AudioEventEditorState {
 
 /// Session grid, scene/cell selection, console returns, and routing panel state.
 pub(in crate::editor) struct SessionGridState {
+    pub(in crate::editor) heartbeat: super::session_grid::Heartbeat,
     pub(in crate::editor) cells: super::session_grid::CellLookup,
     pub(super) active_clip_drag: Option<super::console_clip_drag::ConsoleClipDrag>,
     pub(super) clip_drag_preview: Option<super::drag::DropPreview>,
@@ -203,6 +204,7 @@ pub(in crate::editor) struct SessionGridState {
 impl Default for SessionGridState {
     fn default() -> Self {
         Self {
+            heartbeat: Default::default(),
             cells: Default::default(),
             active_clip_drag: None,
             clip_drag_preview: None,

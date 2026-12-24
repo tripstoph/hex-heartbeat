@@ -43,6 +43,28 @@ impl EditorView {
             )));
         row = row
             .child(
+                hex_widgets::toggle_action(
+                    theme::text(if self.session_grid.heartbeat.locked() {
+                        "heartbeat · live"
+                    } else {
+                        "heartbeat"
+                    }),
+                    theme::action_style(active_theme),
+                )
+                .id("open-heartbeat")
+                .debug_selector(|| "open-heartbeat".into())
+                .px_2()
+                .h(px(22.0))
+                .text_xs()
+                .flex_shrink_0()
+                .on_click(cx.listener(|view, _, _, cx| {
+                    if !view.track_reorder_active() && view.track_view_change_available(cx) {
+                        view.session_grid.heartbeat.open = true;
+                        cx.notify();
+                    }
+                })),
+            )
+            .child(
                 self.session_icon(
                     active_theme,
                     "‹",

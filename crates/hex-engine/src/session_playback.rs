@@ -60,6 +60,43 @@ pub use mutable_checkpoint::{
 
 pub use crate::launch_quantization::LaunchQuantization;
 
+/// One small, atomic performance cue. Stable IDs survive mixer reordering.
+/// Keep the action inline and Copy so the callback never owns a selection allocation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SessionTrackScope {
+    ids: [TrackId; Self::CAPACITY],
+    count: usize,
+}
+
+impl SessionTrackScope {
+    pub const CAPACITY: usize = 8;
+
+    pub fn new(tracks: &[TrackId]) -> Result<Self, SessionPlaybackError> {
+        let Some(&first) = tracks.first() else {
+            return Err(SessionPlaybackError::InvalidCommand);
+        };
+        if tracks.len() > Self::CAPACITY {
+            return Err(SessionPlaybackError::InvalidCommand);
+        }
+        let mut ids = [first; Self::CAPACITY];
+        let (selected, padding) = ids.split_at_mut(tracks.len());
+        selected.copy_from_slice(tracks);
+        selected.sort_unstable();
+        if selected.windows(2).any(|pair| pair[0] == pair[1]) {
+            return Err(SessionPlaybackError::InvalidCommand);
+        }
+        padding.fill(selected[0]);
+        Ok(Self {
+            ids,
+            count: tracks.len(),
+        })
+    }
+
+    pub fn tracks(&self) -> &[TrackId] {
+        &self.ids[..self.count]
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SessionPlaybackCommand {
     Play,
@@ -97,6 +134,14 @@ pub enum SessionPlaybackCommand {
     /// audio cells retain their existing transport and fade behavior.
     LaunchSceneWithNoteChase {
         scene: SceneId,
+        quantization: LaunchQuantization,
+        note_chase: crate::NoteChase,
+    },
+    /// Require every member cell, ignore nonmembers and never arm a scene follow.
+    /// Once admitted, only transport discontinuities can interrupt the cue.
+    LaunchSceneTracks {
+        scene: SceneId,
+        scope: SessionTrackScope,
         quantization: LaunchQuantization,
         note_chase: crate::NoteChase,
     },
@@ -209,6 +254,7 @@ struct CurrentPendingCut {
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct PendingRoute {
+    committed: bool,
     note_chase: crate::NoteChase,
     frame: u64,
     beat: BeatTime,

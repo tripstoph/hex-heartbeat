@@ -11,6 +11,21 @@ impl EditorView {
         command: hex_engine::SessionPlaybackCommand,
         revision: u64,
     ) {
+        let scoped = matches!(
+            command,
+            hex_engine::SessionPlaybackCommand::LaunchSceneTracks { .. }
+        );
+        if self.session_grid.heartbeat.locked()
+            && !scoped
+            && !matches!(
+                command,
+                hex_engine::SessionPlaybackCommand::Stop
+                    | hex_engine::SessionPlaybackCommand::Pause
+            )
+        {
+            self.error = Some("heartbeat live lock · stop before changing console routes".into());
+            return;
+        }
         self.settings.playback.pending = None;
         let Some(audio) = self.audio.as_ref() else {
             self.error = Some("session playback requires an audio output".into());
@@ -48,7 +63,17 @@ impl EditorView {
             );
             return;
         }
-        self.queue_playback_action(PlaybackAction::Session(command), Some(revision));
+        let action = if scoped
+            && !audio
+                .control
+                .status()
+                .is_some_and(|s| s.playing.load(Acquire))
+        {
+            PlaybackAction::LaunchAndPlay(command)
+        } else {
+            PlaybackAction::Session(command)
+        };
+        self.queue_playback_action(action, Some(revision));
     }
 
     pub(in crate::editor) fn queue_session_launch_batch(
@@ -68,6 +93,10 @@ impl EditorView {
         revision: u64,
         note_chase: hex_engine::NoteChase,
     ) {
+        if self.session_grid.heartbeat.locked() {
+            self.error = Some("heartbeat live lock · stop before launching from console".into());
+            return;
+        }
         let command = match command {
             hex_engine::SessionPlaybackCommand::LaunchClip { clip, quantization } => {
                 hex_engine::SessionPlaybackCommand::LaunchClipWithNoteChase {

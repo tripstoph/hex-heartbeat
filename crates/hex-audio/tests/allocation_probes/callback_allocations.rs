@@ -2437,6 +2437,86 @@ fn fresh_project_and_shutdown_reclaim_graph_and_pcm_only_on_control() -> Result<
 }
 
 #[test]
+fn heartbeat_pair_is_one_queue_slot_and_stop_wins_under_pressure() -> Result<(), Box<dyn Error>> {
+    let set = fixture::fixture(false)?;
+    let (mut control, mut callback) = prepared::channel(RATE)?;
+    let runtime = Playback::try_from_prepared_with_session(prepare_fixture(&set)?)?;
+    control.publish(runtime).map_err(|_| "publish")?;
+    let scope = hex_engine::session_playback::SessionTrackScope::new(&set.tracks[..2])
+        .map_err(|_| "invalid pair")?;
+    let cue = |scene| SessionPlaybackCommand::LaunchSceneTracks {
+        scene,
+        scope,
+        quantization: LaunchQuantization::FourBars,
+        note_chase: hex_engine::NoteChase::On,
+    };
+    control
+        .launch_and_play_with_ticket(cue(set.scene_a))
+        .map_err(|_| "launch")?;
+    let mut output = [[0.0; 2]; 127];
+    let mut routes = vec![prepared::SessionRouteEntry::default(); set.tracks.len()];
+    measured_block(&mut callback, &mut output);
+    let snapshot = control
+        .status
+        .session_routes(&mut routes)
+        .ok_or("missing routes")?;
+    assert_eq!(snapshot.count, set.tracks.len());
+    for (i, route) in routes.iter().enumerate() {
+        assert_eq!(
+            route.owner,
+            if i < 2 {
+                SessionRouteOwner::Session {
+                    clip_id: set.scene_a_clips[i].value(),
+                }
+            } else {
+                SessionRouteOwner::Arrangement
+            }
+        );
+    }
+    control
+        .session_command_with_ticket(cue(set.scene_b))
+        .map_err(|_| "queue")?;
+    measured_block(&mut callback, &mut output);
+    control
+        .status
+        .session_routes(&mut routes)
+        .ok_or("missing cue")?;
+    for (i, route) in routes.iter().enumerate() {
+        assert_eq!(
+            route.pending.map(|p| p.performance_frame),
+            (i < 2).then_some(384_000)
+        );
+    }
+    for _ in 0..32 {
+        control
+            .command_with_ticket(PlaybackCommand::Play)
+            .map_err(|_| "early overflow")?;
+    }
+    assert!(
+        control
+            .session_command_with_ticket(cue(set.scene_a))
+            .is_err()
+    );
+    control.stop();
+    measured_block(&mut callback, &mut output);
+    assert!(
+        !control
+            .status
+            .playing
+            .load(std::sync::atomic::Ordering::Acquire)
+    );
+    control
+        .status
+        .session_routes(&mut routes)
+        .ok_or("missing stopped routes")?;
+    assert!(routes.iter().all(|route| route.pending.is_none()));
+    control.request_shutdown();
+    measured_shutdown(&mut callback, &mut output);
+    control.reclaim();
+    Ok(())
+}
+
+#[test]
 fn priority_stop_is_allocation_free_under_command_and_retirement_pressure()
 -> Result<(), Box<dyn Error>> {
     let workload = fixture::fixture(false)?;

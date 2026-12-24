@@ -20,7 +20,8 @@ fn multitrack_shift_and_additive_range_select_2d_rectangle_with_toggle_fallback(
         ..Default::default()
     };
     let cmd_shift = Modifiers {
-        platform: true,
+        platform: cfg!(target_os = "macos"),
+        control: !cfg!(target_os = "macos"),
         shift: true,
         ..Default::default()
     };

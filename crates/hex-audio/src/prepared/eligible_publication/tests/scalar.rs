@@ -239,7 +239,7 @@ fn measured_block(
     output
 }
 #[test]
-fn changed_scalar_source_is_not_reported_as_changed_audio_media() {
+fn scalar_source_change_or_write_lock_does_not_report_changed_audio_media() {
     let _serial = serial();
     if !hex_engine::audio_storage_constructor_layout_supported() {
         return;
@@ -306,6 +306,20 @@ fn changed_scalar_source_is_not_reported_as_changed_audio_media() {
             },
         )
         .unwrap_or_else(|_| panic!("scalar domain registration"));
+    #[cfg(windows)]
+    {
+        use std::io::Write;
+        // Windows locks are mandatory. Open without truncation so the test
+        // exercises the locked range without replacing the sealed source.
+        let error = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&file.0)
+            .unwrap()
+            .write_all(b"changed automation bytes")
+            .unwrap_err();
+        assert_eq!(error.raw_os_error(), Some(33), "expected a lock violation");
+    }
+    #[cfg(not(windows))]
     std::fs::write(&file.0, b"changed automation bytes").unwrap();
     data.owner_mut().unwrap().run(|c, _| c.begin_block());
     let revision = control
@@ -321,10 +335,21 @@ fn changed_scalar_source_is_not_reported_as_changed_audio_media() {
         .unwrap_or_else(|_| panic!("scalar publication"));
     control.command(PlaybackCommand::Play).unwrap();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
-    let rejection = loop {
-        assert_eq!(measured_block(&mut data), [[0.0; 2]; 8]);
-        if let Some(rejection) = control.status.rejected_revision() {
-            break rejection;
+    let (applied, rejection) = loop {
+        let block = measured_block(&mut data);
+        let applied = control.status.applied_revision.load(Acquire);
+        let rejection = control.status.rejected_revision();
+        if cfg!(windows) {
+            if rejection.is_some()
+                || (applied == revision && block.iter().any(|frame| frame[0].abs() > 0.0))
+            {
+                break (applied, rejection);
+            }
+        } else {
+            assert_eq!(block, [[0.0; 2]; 8]);
+            if rejection.is_some() {
+                break (applied, rejection);
+            }
         }
         assert!(std::time::Instant::now() < deadline);
         std::thread::yield_now();
@@ -332,6 +357,7 @@ fn changed_scalar_source_is_not_reported_as_changed_audio_media() {
     let source_changed = control.status.stream_source_changed.load(Acquire);
     assert!(control.retire_audio_candidate_domain(domain));
     control.request_shutdown();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
     loop {
         measured_block(&mut data);
         control.reclaim();
@@ -346,10 +372,15 @@ fn changed_scalar_source_is_not_reported_as_changed_audio_media() {
     drop(errors);
     drop(control);
     finish(&mut retirement);
-    assert_eq!(
-        rejection,
-        (revision, PlaybackHandoffRejection::StreamedPagesNotReady)
-    );
+    if cfg!(windows) {
+        assert_eq!(applied, revision);
+        assert_eq!(rejection, None);
+    } else {
+        assert_eq!(
+            rejection,
+            Some((revision, PlaybackHandoffRejection::StreamedPagesNotReady))
+        );
+    }
     assert!(!source_changed);
 }
 

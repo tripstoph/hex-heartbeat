@@ -351,10 +351,13 @@ fn reference_player_and_master_spectrum_capture_concurrently_without_callback_al
     let mut lufs_time = now;
     for batch in 0..4 {
         lufs_time = now + Duration::from_millis(12 * (batch + 1));
-        for _ in 0..16 {
+        for block_index in 0..16 {
             callback.begin_block();
             callback.render(&mut actual).unwrap();
-            let (_, project) = callback.finish_analysis_block(lufs_time, true);
+            // Only the last packet carries the barrier timestamp. An early
+            // result from this batch can precede the LUFS onset.
+            let captured_at = lufs_time - Duration::from_micros(15 - block_index);
+            let (_, project) = callback.finish_analysis_block(captured_at, true);
             assert!(matches!(project, Some(CaptureOutcome::Queued { .. })));
         }
         let batch_deadline = Instant::now() + DELIVERY_BOUND;

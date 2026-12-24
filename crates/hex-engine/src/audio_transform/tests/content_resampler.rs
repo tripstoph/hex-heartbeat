@@ -190,5 +190,14 @@ fn directed_read_law_selects_a_separate_cache_entry() {
     assert_eq!(pcm(WarpResampler::V1, &fresh), v1);
 }
 
+// Capture the same input and full directed render on the pre-versioning
+// revision 4ce0ecfb0. The v1 coefficient bank and the tone fixture use
+// platform math. Compare exact PCM within each recorded target.
+#[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
+const RECORDED_V1_NYQUIST: u64 = 0x9739_3797_1570_d8a1;
+#[cfg(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc"))]
+const RECORDED_V1_TONE_9K: u64 = 0x4679_ff11_679d_c165;
+#[cfg(not(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc")))]
 const RECORDED_V1_NYQUIST: u64 = 0x0efe_9482_dae6_d1a1;
+#[cfg(not(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc")))]
 const RECORDED_V1_TONE_9K: u64 = 0x8e74_9296_1d3b_38bd;

@@ -3,6 +3,55 @@ use hex_project::{ClipCommand, Created, Editor, Project, TrackCommand, TrackSele
 
 #[cfg(feature = "ui-test-support")]
 #[gpui::test]
+fn empty_console_can_create_the_two_named_scene_rows(cx: &mut gpui::TestAppContext) {
+    use crate::editor::{bind_editor_keys, rendered_test_fixture};
+    use gpui::{Modifiers, VisualTestContext};
+    cx.update(bind_editor_keys);
+    let (window, editor) =
+        rendered_test_fixture::editor_window(cx, Project::new(48_000).unwrap(), Default::default());
+    let mut visual = VisualTestContext::from_window(window, cx);
+    editor.update(&mut visual, |view, cx| {
+        view.mode = EditorMode::Session;
+        view.session_grid.heartbeat.open = true;
+        cx.notify();
+    });
+    for (count, (selector, name)) in [
+        ("heartbeat-add-break", "break"),
+        ("heartbeat-add-vorwärts", "vorwärts"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        visual.run_until_parked();
+        let button = visual
+            .debug_bounds(selector)
+            .expect("setup button")
+            .center();
+        visual.simulate_click(button, Modifiers::default());
+        let deadline = crate::test_wait::hang_deadline();
+        loop {
+            let arrived = editor.update(&mut visual, |view, cx| {
+                if view.tick(cx) {
+                    cx.notify();
+                }
+                view.state.as_ref().is_some_and(|s| {
+                    s.project
+                        .scenes()
+                        .get(count)
+                        .is_some_and(|scene| scene.name() == name)
+                })
+            });
+            if arrived {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "scene did not arrive");
+            std::thread::yield_now();
+        }
+    }
+}
+
+#[cfg(feature = "ui-test-support")]
+#[gpui::test]
 fn rendered_console_round_trip_preserves_live_lock_until_stop(cx: &mut gpui::TestAppContext) {
     use crate::editor::{bind_editor_keys, rendered_test_fixture};
     use gpui::{Modifiers, VisualTestContext};

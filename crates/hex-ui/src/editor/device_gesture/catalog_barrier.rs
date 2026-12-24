@@ -648,9 +648,13 @@ mod tests {
                 Some((2, 7)),
                 "missing stamp for {request:?}"
             );
-            assert!(
+            // The catalog fixture uses a macOS bundle path. On Windows,
+            // a Unix-rooted path cannot identify an absolute package.
+            let expected = !(cfg!(windows) && matches!(request, Request::InsertPluginEffect(_)));
+            assert_eq!(
                 valid_intent(project, request),
-                "expected valid_intent for {request:?}"
+                expected,
+                "unexpected intent validation for {request:?}"
             );
         }
     }

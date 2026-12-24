@@ -7,6 +7,7 @@ use theme::PaletteRole;
 enum Press {
     Console,
     Stop,
+    AddScene(&'static str),
     Length(TrackId),
     Hold(TrackId),
     Follow(TrackId),
@@ -44,6 +45,9 @@ impl Stamp {
         let button = match action {
             Some(Press::Console) => button.debug_selector(|| "heartbeat-console".into()),
             Some(Press::Stop) => button.debug_selector(|| "heartbeat-stop".into()),
+            Some(Press::AddScene(name)) => {
+                button.debug_selector(move || format!("heartbeat-add-{name}"))
+            }
             _ => button,
         };
         if let Some(action) = action {
@@ -119,6 +123,23 @@ impl EditorView {
             return Err("heartbeat set changed · try again");
         }
         let controls = &self.session_grid.heartbeat;
+        if let Press::AddScene(name) = press {
+            if controls.locked() {
+                return Err("stop before adding a scene");
+            }
+            if self.state.as_ref().is_some_and(|s| {
+                s.project
+                    .scenes()
+                    .iter()
+                    .any(|scene| scene_has_name(scene, name))
+            }) {
+                return Err("scene already exists");
+            }
+            self.enqueue(Request::Edit(Command::from(
+                hex_project::ClipCommand::AddScene { name: name.into() },
+            )));
+            return Ok(());
+        }
         let set = controls
             .cached
             .as_ref()
@@ -338,7 +359,26 @@ impl EditorView {
             .child(header);
         let set = match set {
             Ok(set) => set,
-            Err(message) => return panel.child(row().child(theme::text(message))),
+            Err(message) => {
+                let mut setup = row().child(theme::text(message));
+                for (index, name) in SCENE_NAMES.into_iter().enumerate() {
+                    if !state
+                        .project
+                        .scenes()
+                        .iter()
+                        .any(|scene| scene_has_name(scene, name))
+                    {
+                        setup = setup.child(stamp.button(
+                            ("heartbeat-add-scene", index),
+                            theme::text(format!("add {name}")),
+                            (!controls.locked()).then_some(Press::AddScene(name)),
+                            false,
+                            cx,
+                        ));
+                    }
+                }
+                return panel.child(setup);
+            }
         };
         let mut body = div()
             .id("heartbeat-lanes")

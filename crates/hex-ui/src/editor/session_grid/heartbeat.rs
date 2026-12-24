@@ -10,6 +10,12 @@ mod panel;
 #[cfg(test)]
 mod tests;
 
+const SCENE_NAMES: [&str; 2] = ["break", "vorwärts"];
+
+fn scene_has_name(scene: &hex_project::Scene, name: &str) -> bool {
+    scene.name().trim().to_lowercase() == name
+}
+
 fn cycle(bar: u64, origin: u64, length: u64) -> Option<(u64, u64)> {
     let elapsed = bar.checked_sub(origin)?;
     Some((
@@ -123,17 +129,14 @@ impl Set {
             return Err("add two console scenes for break and vorwärts".into());
         };
         let named = |name: &str| {
-            let mut rows = project
-                .scenes()
-                .iter()
-                .filter(|s| s.name().trim().to_lowercase() == name);
+            let mut rows = project.scenes().iter().filter(|s| scene_has_name(s, name));
             let row = rows.next();
             if rows.next().is_some() {
                 return Err(format!("rename duplicate {name} scenes in console"));
             }
             Ok(row)
         };
-        let rows = match (named("break")?, named("vorwärts")?) {
+        let rows = match (named(SCENE_NAMES[0])?, named(SCENE_NAMES[1])?) {
             (Some(a), Some(b)) => [a, b],
             (None, None) => [first, second],
             _ => return Err("use both scene names break and vorwärts or use neither".into()),

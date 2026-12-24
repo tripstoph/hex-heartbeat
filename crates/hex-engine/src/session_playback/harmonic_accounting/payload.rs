@@ -181,6 +181,8 @@ pub(super) enum Guard {
 }
 pub(super) struct HostOwner {
     guard: Guard,
+    // The host charges its per-block render work measurement inline.
+    render_work: hex_lattice::BlockRenderWork,
     // The real mutable owner retains the project rate for contributor fades.
     sample_rate: u32,
     frozen_parameters: crate::mutable_instrument::frozen_parameters::FrozenParameters,

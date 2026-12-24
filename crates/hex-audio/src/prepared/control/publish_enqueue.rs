@@ -117,6 +117,17 @@ impl PublicationControl {
         mut playback: Playback,
         options: UnaccountedPublishOptions<'_>,
     ) -> Result<u64, PublishError> {
+        #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+        if playback
+            .foreign_nodes_on_control()
+            .any(|node| !node.bypassed)
+        {
+            return Err(PublishError {
+                kind: PublishErrorKind::NativeSourceUnavailable,
+                reason: "live foreign processor endpoints are unavailable on this platform",
+                playback: Box::new(playback),
+            });
+        }
         let UnaccountedPublishOptions {
             admitted:
                 AdmittedPublishOptions {

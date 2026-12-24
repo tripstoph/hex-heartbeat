@@ -2,7 +2,7 @@
 
 ## Feature lock
 
-`FEATURE_LOCK = ON`
+`FEATURE_LOCK = OFF`
 
 Read this single switch before choosing work, starting a Pulse task or
 implementing a request. Check it again before merging. Treat a missing,

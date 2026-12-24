@@ -152,7 +152,12 @@ impl SessionPlayback {
         scene: hex_project::SceneId,
         moment: TransitionMoment,
         note_chase: crate::NoteChase,
+        scope: Option<&SessionTrackScope>,
     ) -> Result<(), SessionPlaybackError> {
+        if self.route_state.pending_scene_follow.is_some() && scope.is_some() {
+            return Err(SessionPlaybackError::InvalidCommand);
+        }
+        let mut matched = 0;
         let (start, end) = self
             .revision
             .session()
@@ -167,6 +172,9 @@ impl SessionPlayback {
             let Some(cell) = self.revision.session().cells().get(cell_index).copied() else {
                 return Err(SessionPlaybackError::UnknownScene);
             };
+            if scope.is_some_and(|scope| !scope.tracks().contains(&cell.track)) {
+                continue;
+            }
             let target = match cell.content {
                 crate::PreparedSessionCellContent::Stop => RouteTarget::Silence,
                 crate::PreparedSessionCellContent::Midi(clip) => {
@@ -206,7 +214,19 @@ impl SessionPlayback {
             } else {
                 self.route_index(cell.track)?
             };
+            if scope.is_some() && self.route_state.routes[index].pending.is_some() {
+                return Err(SessionPlaybackError::InvalidCommand);
+            }
             self.set_route(index, target, Some(scene), moment, None, note_chase)?;
+            if scope.is_some() {
+                matched += 1;
+                if let Some(pending) = &mut self.scratch.routes[index].pending {
+                    pending.committed = true;
+                }
+            }
+        }
+        if scope.is_some_and(|scope| matched != scope.tracks().len()) {
+            return Err(SessionPlaybackError::UnknownClip);
         }
         Ok(())
     }
@@ -219,7 +239,8 @@ impl SessionPlayback {
     ) -> Result<TransitionMoment, SessionPlaybackError> {
         let note_chase = match command {
             SessionPlaybackCommand::LaunchClipWithNoteChase { note_chase, .. }
-            | SessionPlaybackCommand::LaunchSceneWithNoteChase { note_chase, .. } => note_chase,
+            | SessionPlaybackCommand::LaunchSceneWithNoteChase { note_chase, .. }
+            | SessionPlaybackCommand::LaunchSceneTracks { note_chase, .. } => note_chase,
             _ => crate::NoteChase::On,
         };
         self.begin_route_plan_scratch();
@@ -228,6 +249,7 @@ impl SessionPlayback {
             | SessionPlaybackCommand::LaunchClipWithNoteChase { quantization, .. }
             | SessionPlaybackCommand::LaunchScene { quantization, .. }
             | SessionPlaybackCommand::LaunchSceneWithNoteChase { quantization, .. }
+            | SessionPlaybackCommand::LaunchSceneTracks { quantization, .. }
             | SessionPlaybackCommand::StopTrack { quantization, .. }
             | SessionPlaybackCommand::StopAllClips { quantization }
             | SessionPlaybackCommand::BackToArrangement { quantization } => {
@@ -290,7 +312,23 @@ impl SessionPlayback {
             }
             SessionPlaybackCommand::LaunchScene { scene, .. }
             | SessionPlaybackCommand::LaunchSceneWithNoteChase { scene, .. } => {
-                self.plan_launch_scene(scene, moment, note_chase)?;
+                if self
+                    .revision
+                    .session()
+                    .scene_follow_action(scene)
+                    .is_some_and(|action| action != hex_project::SceneFollowAction::None)
+                    && self
+                        .route_state
+                        .routes
+                        .iter()
+                        .any(|route| route.pending.is_some_and(|pending| pending.committed))
+                {
+                    return Err(SessionPlaybackError::InvalidCommand);
+                }
+                self.plan_launch_scene(scene, moment, note_chase, None)?;
+            }
+            SessionPlaybackCommand::LaunchSceneTracks { scene, scope, .. } => {
+                self.plan_launch_scene(scene, moment, note_chase, Some(&scope))?;
             }
             SessionPlaybackCommand::StopTrack { track, .. } => {
                 let index = self.route_index(track)?;

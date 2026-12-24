@@ -7,6 +7,37 @@ impl EditorView {
         action: PlaybackAction,
         revision: Option<u64>,
     ) {
+        let scoped = matches!(
+            action,
+            PlaybackAction::Session(hex_engine::SessionPlaybackCommand::LaunchSceneTracks { .. })
+                | PlaybackAction::LaunchAndPlay(
+                    hex_engine::SessionPlaybackCommand::LaunchSceneTracks { .. }
+                )
+        );
+        // Never defer a performance cue behind another action. A retry could
+        // silently land on a different phrase than the performer requested.
+        if scoped
+            && (!self.audio_pub.pending_audio_commands.is_empty()
+                || self.session_grid.pending_session_ticket.is_some()
+                || self.stopped_plugin_parameter_terminal_pending()
+                || self.audio_pub.stopped_playback_restore.is_some())
+        {
+            self.error = Some("heartbeat busy · wait for audio and try again".into());
+            return;
+        }
+        if self.session_grid.heartbeat.locked()
+            && matches!(
+                action,
+                PlaybackAction::Transport(
+                    PlaybackCommand::Seek(_)
+                        | PlaybackCommand::PlayFrom(_)
+                        | PlaybackCommand::PlayFromWithNoteChase { .. }
+                )
+            )
+        {
+            self.error = Some("heartbeat live lock · stop before seeking".into());
+            return;
+        }
         if !matches!(action, PlaybackAction::SetMetronome(_)) {
             self.settings.playback.pending = None;
         }
@@ -132,6 +163,9 @@ impl EditorView {
                             "session request queued · waiting for audio callback",
                         );
                     }
+                }
+                Some(Err(_)) if scoped => {
+                    self.error = Some("heartbeat cue refused · audio queue full".into());
                 }
                 Some(Err(rejected)) => {
                     if self.audio_pub.pending_audio_commands.len() < UI_REQUEST_CAPACITY {
@@ -278,6 +312,7 @@ impl EditorView {
     }
 
     pub(in crate::editor) fn stop_transport(&mut self, stop_output: bool) {
+        self.session_grid.heartbeat.stop();
         self.exit_comparison();
         self.exit_transition();
         self.settings.playback.pending = None;

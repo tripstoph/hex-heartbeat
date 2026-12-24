@@ -676,6 +676,286 @@ fn rejected_play_from_does_not_start_or_partially_seek_session() {
 }
 
 #[test]
+fn heartbeat_switches_audio_and_midi_together_without_touching_other_scene_cells() {
+    use hex_project::{ClipCommand, TrackCommand};
+    let f = fixture(None, None);
+    let mut editor = Editor::new(f.project, 32).unwrap();
+    let mut add_track = |name: &str| {
+        let Created::Track(track) = editor
+            .execute(Command::from(TrackCommand::AddTrack { name: name.into() }))
+            .unwrap()
+        else {
+            panic!("expected track")
+        };
+        track
+    };
+    let kick = add_track("kick");
+    let hats = add_track("hats");
+    let pad = add_track("pad");
+    let Created::Asset(asset) = editor
+        .execute(Command::from(ClipCommand::AddAsset {
+            path: "kick.wav".into(),
+            sample_rate: 48_000,
+            frames: 128,
+        }))
+        .unwrap()
+    else {
+        panic!("expected asset")
+    };
+    let mut add_clip = |track, scene| {
+        let Created::SessionClip(clip) = editor
+            .execute(Command::from(ClipCommand::CreateSessionAudioClip {
+                track,
+                scene,
+                name: "loop".into(),
+                asset,
+                source_start: 0,
+                source_end: 128,
+            }))
+            .unwrap()
+        else {
+            panic!("expected audio clip")
+        };
+        clip
+    };
+    let kick_clip = add_clip(kick, f.scene);
+    add_clip(hats, f.scene);
+    let old_hats = add_clip(hats, f.empty_scene);
+    editor
+        .execute(Command::from(ClipCommand::SetSessionStopCell {
+            track: pad,
+            scene: f.scene,
+        }))
+        .unwrap();
+    editor
+        .execute(Command::from(ClipCommand::SetSceneFollowAction {
+            scene: f.scene,
+            action: hex_project::SceneFollowAction::NextScene { after_bars: 1 },
+        }))
+        .unwrap();
+    let media = BTreeMap::from([(asset, Audio::new(48_000, vec![[0.25; 2]; 128]).unwrap())]);
+    let revision =
+        PreparedRevision::prepare(editor.project(), &media, Arc::new(SineTable::new()), None)
+            .unwrap();
+    let mut playback = SessionPlayback::new(Arc::new(revision)).unwrap();
+    playback
+        .apply(SessionPlaybackCommand::Seek(383_936))
+        .unwrap();
+    playback
+        .apply(SessionPlaybackCommand::LaunchClip {
+            clip: old_hats,
+            quantization: LaunchQuantization::Immediate,
+        })
+        .unwrap();
+    playback.apply(SessionPlaybackCommand::Play).unwrap();
+    let route = |p: &SessionPlayback, track| {
+        (0..p.route_count())
+            .filter_map(|i| p.route_status(i))
+            .find(|r| r.track == track)
+            .unwrap()
+    };
+    let hats_before = route(&playback, hats);
+    use hex_engine::session_playback::SessionTrackScope;
+    let launch =
+        |scene, tracks: &[hex_project::TrackId]| SessionPlaybackCommand::LaunchSceneTracks {
+            scene,
+            scope: SessionTrackScope::new(tracks).unwrap(),
+            quantization: LaunchQuantization::FourBars,
+            note_chase: hex_engine::NoteChase::On,
+        };
+    assert!(SessionTrackScope::new(&[]).is_err());
+    assert_eq!(
+        SessionTrackScope::new(&[kick, f.track]),
+        SessionTrackScope::new(&[f.track, kick])
+    );
+    assert!(SessionTrackScope::new(&[kick, kick]).is_err());
+    assert!(SessionTrackScope::new(&[kick; SessionTrackScope::CAPACITY + 1]).is_err());
+    let generation = playback.route_state_generation();
+    assert_eq!(
+        playback.apply(launch(f.empty_scene, &[hats, f.track])),
+        Err(SessionPlaybackError::UnknownClip)
+    );
+    assert_eq!(playback.route_state_generation(), generation);
+    assert_eq!(route(&playback, hats), hats_before);
+    playback.apply(launch(f.scene, &[kick, f.track])).unwrap();
+    assert!(
+        playback
+            .apply(SessionPlaybackCommand::CancelPending { track: Some(kick) })
+            .is_err()
+    );
+    assert!(
+        playback
+            .apply(SessionPlaybackCommand::StopTrack {
+                track: f.track,
+                quantization: LaunchQuantization::Immediate
+            })
+            .is_err()
+    );
+    for track in [kick, f.track] {
+        assert_eq!(
+            route(&playback, track).pending.unwrap().performance_frame,
+            384_000
+        );
+    }
+    assert_eq!(route(&playback, hats), hats_before);
+    assert_eq!(route(&playback, pad).pending, None);
+    assert_eq!(playback.pending_scene_follow(), None);
+    playback.render(&mut [[0.0; 2]; 127]).unwrap();
+    assert_eq!(
+        playback.owner(kick),
+        Some(SessionPlaybackOwner::Session { clip: kick_clip })
+    );
+    assert_eq!(
+        playback.owner(f.track),
+        Some(SessionPlaybackOwner::Session {
+            clip: f.session_clip
+        })
+    );
+    assert_eq!(route(&playback, hats), hats_before);
+    assert_eq!(playback.owner(pad), Some(SessionPlaybackOwner::Arrangement));
+}
+
+#[test]
+fn heartbeat_holds_the_pad_through_the_bar_thirteen_main_change() {
+    use hex_engine::session_playback::SessionTrackScope;
+    use hex_project::{ClipCommand, TrackCommand};
+    let f = fixture(None, None);
+    let mut editor = Editor::new(f.project, 32).unwrap();
+    let [kick, hats, pad] = ["kick", "hats", "pad"].map(|name| {
+        let Created::Track(track) = editor
+            .execute(Command::from(TrackCommand::AddTrack { name: name.into() }))
+            .unwrap()
+        else {
+            panic!("track")
+        };
+        track
+    });
+    let bass = f.track;
+    let rest = f.scene;
+    let drive = f.empty_scene;
+    editor
+        .execute(Command::from(TrackCommand::GroupTracks {
+            tracks: hex_project::TrackSelectionIds::new(&[kick, bass]).unwrap(),
+            name: "low end".into(),
+        }))
+        .unwrap();
+    let Created::SessionClip(bass_b) = editor
+        .execute(Command::from(ClipCommand::CreateSessionMidiClip {
+            track: bass,
+            scene: drive,
+            name: "second".into(),
+            source_length: beat(4),
+        }))
+        .unwrap()
+    else {
+        panic!("bass")
+    };
+    let Created::Asset(asset) = editor
+        .execute(Command::from(ClipCommand::AddAsset {
+            path: "loop.wav".into(),
+            sample_rate: 48_000,
+            frames: 4096,
+        }))
+        .unwrap()
+    else {
+        panic!("asset")
+    };
+    let [a, b] = [rest, drive].map(|scene| {
+        [kick, hats, pad].map(|track| {
+            let Created::SessionClip(id) = editor
+                .execute(Command::from(ClipCommand::CreateSessionAudioClip {
+                    track,
+                    scene,
+                    name: "loop".into(),
+                    asset,
+                    source_start: 0,
+                    source_end: 4096,
+                }))
+                .unwrap()
+            else {
+                panic!("clip")
+            };
+            editor
+                .execute(Command::from(ClipCommand::SetSessionAudioClipLoop {
+                    clip: id,
+                    loop_range: Some(hex_project::SessionAudioLoop::new(0, 4096).unwrap()),
+                }))
+                .unwrap();
+            id
+        })
+    });
+    let media = BTreeMap::from([(asset, Audio::new(48_000, vec![[0.01; 2]; 4096]).unwrap())]);
+    let revision =
+        PreparedRevision::prepare(editor.project(), &media, Arc::new(SineTable::new()), None)
+            .unwrap();
+    let mut p = SessionPlayback::new(Arc::new(revision)).unwrap();
+    let launch =
+        |scene, tracks: &[hex_project::TrackId]| SessionPlaybackCommand::LaunchSceneTracks {
+            scene,
+            scope: SessionTrackScope::new(tracks).unwrap(),
+            quantization: LaunchQuantization::FourBars,
+            note_chase: hex_engine::NoteChase::On,
+        };
+    let route = |p: &SessionPlayback, track| {
+        (0..p.route_count())
+            .filter_map(|i| p.route_status(i))
+            .find(|r| r.track == track)
+            .unwrap()
+    };
+    let enter = |p: &mut SessionPlayback, bar: u64| {
+        let target = (bar - 1) * 96_000 + 1;
+        let mut block = [[0.0; 2]; 512];
+        while p.performance_frame() < target {
+            let count = (target - p.performance_frame()).min(512) as usize;
+            p.render(&mut block[..count]).unwrap();
+            if p.performance_frame() == target && bar == 17 {
+                assert!(
+                    block[count - 1]
+                        .iter()
+                        .all(|sample| sample.is_finite() && *sample > 0.0)
+                );
+            }
+        }
+    };
+    p.apply(launch(rest, &[kick, bass, hats, pad])).unwrap();
+    p.apply(SessionPlaybackCommand::Play).unwrap();
+    let held = route(&p, pad);
+    let groove = route(&p, hats);
+    assert_eq!(held.audio_launch_frame, Some(0));
+    enter(&mut p, 3);
+    p.apply(launch(drive, &[kick, bass])).unwrap();
+    enter(&mut p, 5);
+    assert_eq!(route(&p, kick).audio_launch_frame, Some(384_000));
+    assert_eq!(
+        route(&p, bass).active_origin.unwrap().performance_anchor,
+        beat(16)
+    );
+    assert_eq!(route(&p, hats), groove);
+    enter(&mut p, 6);
+    p.apply(launch(rest, &[kick, bass])).unwrap();
+    enter(&mut p, 9);
+    assert_eq!(
+        p.owner(kick),
+        Some(SessionPlaybackOwner::Session { clip: a[0] })
+    );
+    assert_eq!(
+        route(&p, bass).active_origin.unwrap().performance_anchor,
+        beat(32)
+    );
+    assert_eq!(route(&p, hats), groove);
+    enter(&mut p, 10);
+    p.apply(launch(drive, &[kick, bass, hats])).unwrap();
+    assert_eq!(route(&p, pad), held);
+    enter(&mut p, 13);
+    for (track, clip) in [(kick, b[0]), (bass, bass_b), (hats, b[1])] {
+        assert_eq!(p.owner(track), Some(SessionPlaybackOwner::Session { clip }));
+    }
+    assert_eq!(route(&p, hats).audio_launch_frame, Some(1_152_000));
+    enter(&mut p, 17);
+    assert_eq!(route(&p, pad), held);
+}
+
+#[test]
 fn sparse_scene_absence_is_noop_while_an_explicit_stop_cell_silences() {
     let fixture = fixture(None, None);
     let mut playback = SessionPlayback::new(Arc::clone(&fixture.revision)).expect("kernel");

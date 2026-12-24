@@ -149,6 +149,9 @@ impl SessionPlayback {
                     .midi_clip(clip)
                     .is_some_and(|clip| clip.track == track)
             }
+            SessionPlaybackCommand::LaunchSceneTracks { scope, .. } => {
+                scope.tracks().contains(&track)
+            }
             SessionPlaybackCommand::LaunchScene { scene, .. }
             | SessionPlaybackCommand::LaunchSceneWithNoteChase { scene, .. } => self
                 .revision
@@ -198,6 +201,7 @@ impl SessionPlayback {
                 | SessionPlaybackCommand::CueMidiClip { .. }
                 | SessionPlaybackCommand::LaunchScene { .. }
                 | SessionPlaybackCommand::LaunchSceneWithNoteChase { .. }
+                | SessionPlaybackCommand::LaunchSceneTracks { .. }
                 | SessionPlaybackCommand::StopTrack { .. }
                 | SessionPlaybackCommand::StopAllClips { .. }
                 | SessionPlaybackCommand::BackToArrangement { .. }),
@@ -206,7 +210,8 @@ impl SessionPlayback {
                 command @ (SessionPlaybackCommand::LaunchClip { .. }
                 | SessionPlaybackCommand::LaunchClipWithNoteChase { .. }
                 | SessionPlaybackCommand::LaunchScene { .. }
-                | SessionPlaybackCommand::LaunchSceneWithNoteChase { .. }),
+                | SessionPlaybackCommand::LaunchSceneWithNoteChase { .. }
+                | SessionPlaybackCommand::LaunchSceneTracks { .. }),
             ) => Resolved::Route(self.plan_route_command(command)?),
             _ => return Err(SessionPlaybackError::InvalidCommand),
         };

@@ -3,6 +3,10 @@ use super::*;
 
 impl EditorView {
     pub(in crate::editor) fn request_seek(&mut self, frame: u64) {
+        if self.session_grid.heartbeat.locked() {
+            self.error = Some("heartbeat live lock · stop before seeking".into());
+            return;
+        }
         self.settings.playback.pending = None;
         self.audio_pub.deferred_toggle_play = None;
         self.audio_pub.deferred_metadata_seek = None;

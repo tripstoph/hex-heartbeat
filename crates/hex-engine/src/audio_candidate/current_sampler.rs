@@ -47,6 +47,7 @@ impl RuntimeOwner {
                     | crate::SessionPlaybackCommand::CueMidiClip { .. }
                     | crate::SessionPlaybackCommand::LaunchScene { .. }
                     | crate::SessionPlaybackCommand::LaunchSceneWithNoteChase { .. }
+                    | crate::SessionPlaybackCommand::LaunchSceneTracks { .. }
                     | crate::SessionPlaybackCommand::StopTrack { .. }
                     | crate::SessionPlaybackCommand::StopAllClips { .. }
                     | crate::SessionPlaybackCommand::BackToArrangement { .. }
@@ -56,7 +57,8 @@ impl RuntimeOwner {
                     crate::SessionPlaybackCommand::LaunchClip { .. }
                     | crate::SessionPlaybackCommand::LaunchClipWithNoteChase { .. }
                     | crate::SessionPlaybackCommand::LaunchScene { .. }
-                    | crate::SessionPlaybackCommand::LaunchSceneWithNoteChase { .. },
+                    | crate::SessionPlaybackCommand::LaunchSceneWithNoteChase { .. }
+                    | crate::SessionPlaybackCommand::LaunchSceneTracks { .. },
                 ) if self.sampler_console_available() => {}
                 _ => {
                     return Err(crate::PlaybackActionError::Session(

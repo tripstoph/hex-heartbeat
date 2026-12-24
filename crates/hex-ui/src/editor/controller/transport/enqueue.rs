@@ -209,6 +209,10 @@ impl EditorView {
                     ..
                 }
         ) || Self::mutates_clipboard_or_project(request);
+        if independent_edit && self.session_grid.heartbeat.locked() {
+            self.error = Some("heartbeat live lock · stop before editing".into());
+            return false;
+        }
         if independent_edit && self.tracks.gain_lane.point_draft_active() {
             self.error = Some("finish or cancel the gain point gesture before editing".into());
             return false;

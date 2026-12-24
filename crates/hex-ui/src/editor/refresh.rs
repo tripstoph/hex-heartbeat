@@ -92,6 +92,14 @@ impl super::EditorView {
         );
 
         let notify_isolated = !decision.root;
+        // The performance counters sit outside the normal playhead overlay.
+        if decision.position
+            && notify_isolated
+            && self.mode == super::EditorMode::Session
+            && self.session_grid.heartbeat.open
+        {
+            self.surfaces.timeline.update(cx, |_, cx| cx.notify());
+        }
         if decision.position || decision.root {
             self.sync_playhead_and_position_subviews(cx, notify_isolated);
         }

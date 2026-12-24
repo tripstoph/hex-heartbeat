@@ -1480,6 +1480,7 @@ pub(super) fn mutable_prefix_refusal_rolls_back_audio_transport_and_occurrence_l
     let mut playback = SessionPlayback::new(Arc::clone(&prepared)).unwrap();
     let track = playback.route_state.routes[0].id;
     playback.route_state.routes[0].pending = Some(PendingRoute {
+        committed: false,
         note_chase: crate::NoteChase::On,
         frame: 8,
         beat: BeatTime::ZERO,

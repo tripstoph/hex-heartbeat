@@ -72,6 +72,7 @@ pub(super) fn starts_playback(action: PlaybackAction) -> bool {
                 | hex_engine::SessionPlaybackCommand::LaunchClipWithNoteChase { .. }
                 | hex_engine::SessionPlaybackCommand::LaunchScene { .. }
                 | hex_engine::SessionPlaybackCommand::LaunchSceneWithNoteChase { .. }
+                | hex_engine::SessionPlaybackCommand::LaunchSceneTracks { .. }
                 | hex_engine::SessionPlaybackCommand::CueMidiClip { .. }
         ) | PlaybackAction::LaunchAndPlay(_)
     )
@@ -98,6 +99,7 @@ pub(super) fn wakes_stream_workers(action: PlaybackAction) -> bool {
             | hex_engine::SessionPlaybackCommand::CueMidiClip { .. }
             | hex_engine::SessionPlaybackCommand::LaunchScene { .. }
             | hex_engine::SessionPlaybackCommand::LaunchSceneWithNoteChase { .. }
+            | hex_engine::SessionPlaybackCommand::LaunchSceneTracks { .. }
             | hex_engine::SessionPlaybackCommand::StopTrack { .. }
             | hex_engine::SessionPlaybackCommand::StopAllClips { .. }
             | hex_engine::SessionPlaybackCommand::BackToArrangement { .. } => true,

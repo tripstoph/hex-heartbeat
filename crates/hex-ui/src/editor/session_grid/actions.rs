@@ -92,6 +92,10 @@ pub(in crate::editor) fn action_matches_project(
         return false;
     };
     match command {
+        SessionPlaybackCommand::LaunchSceneTracks { scene, scope, .. } => {
+            project.scenes().iter().any(|item| item.id() == scene && item.timeline().is_none())
+                && scope.tracks().iter().all(|track| project.session_cell(*track, scene).is_some())
+        }
         SessionPlaybackCommand::LaunchClip { clip, .. } | SessionPlaybackCommand::LaunchClipWithNoteChase { clip, .. } => project.session_cells().iter().any(
             |cell| matches!(cell.content(), SessionCellContent::Midi(item) if item.id() == clip),
         ),

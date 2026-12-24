@@ -20,6 +20,7 @@ impl SessionPlayback {
                     | SessionPlaybackCommand::CueMidiClip { .. }
                     | SessionPlaybackCommand::LaunchScene { .. }
                     | SessionPlaybackCommand::LaunchSceneWithNoteChase { .. }
+                    | SessionPlaybackCommand::LaunchSceneTracks { .. }
                     | SessionPlaybackCommand::StopTrack { .. }
                     | SessionPlaybackCommand::StopAllClips { .. }
                     | SessionPlaybackCommand::BackToArrangement { .. }
@@ -203,6 +204,12 @@ impl SessionPlayback {
                 self.invalidate_native_parameter_input();
             }
             SessionPlaybackCommand::CancelPending { track } => {
+                if self.route_state.routes.iter().any(|route| {
+                    track.is_none_or(|id| id == route.id)
+                        && route.pending.is_some_and(|pending| pending.committed)
+                }) {
+                    return Err(SessionPlaybackError::InvalidCommand);
+                }
                 let mut changed = false;
                 if let Some(track) = track {
                     let index = self.route_index(track)?;

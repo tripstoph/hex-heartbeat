@@ -1,8 +1,10 @@
 //! Compact, ID-backed Session grid and guarded playback requests.
 mod actions;
+mod heartbeat;
 pub(crate) use actions::PendingPlaybackAction;
 use actions::with_quantization;
 pub(super) use actions::{DeleteTarget, action_is_current, launch_action, resolve_delete_target};
+pub(super) use heartbeat::Heartbeat;
 
 use super::console_columns::ColumnFrame;
 use super::console_track_page::TrackPage;

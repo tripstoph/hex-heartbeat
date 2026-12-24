@@ -238,12 +238,15 @@ impl SessionPlayback {
         origin_override: Option<SessionMidiOrigin>,
         note_chase: crate::NoteChase,
     ) -> Result<(), SessionPlaybackError> {
-        let owner = self
+        let route = self
             .scratch
             .routes
             .get(index)
-            .ok_or(SessionPlaybackError::UnknownTrack)?
-            .owner;
+            .ok_or(SessionPlaybackError::UnknownTrack)?;
+        if route.pending.is_some_and(|pending| pending.committed) {
+            return Err(SessionPlaybackError::InvalidCommand);
+        }
+        let owner = route.owner;
         let next_owner = match (
             self.owner_for_target(
                 target,
@@ -325,6 +328,7 @@ impl SessionPlayback {
                 return Err(SessionPlaybackError::ReleaseBankFull);
             }
             route.pending = Some(PendingRoute {
+                committed: false,
                 note_chase,
                 frame: moment.target_frame,
                 beat: moment.target_beat,

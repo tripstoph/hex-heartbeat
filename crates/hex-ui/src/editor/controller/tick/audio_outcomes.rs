@@ -17,6 +17,7 @@ impl EditorView {
         };
         let mut visible_change = false;
         if outcome_failure.is_some() {
+            self.session_grid.heartbeat.stop();
             audio.control.stop();
             self.audio_pub.pending_audio_commands.clear();
             self.audio_pub.pending_seek_ticket = None;
@@ -202,6 +203,11 @@ impl EditorView {
                     receipt,
                 );
                 self.session_grid.pending_session_ticket = pending;
+                if let Some(outcome) = result {
+                    self.session_grid
+                        .heartbeat
+                        .finish_request(outcome == SessionTicketOutcome::Consumed);
+                }
                 match result {
                     Some(SessionTicketOutcome::Consumed) => {
                         visible_change |=
@@ -295,6 +301,11 @@ impl EditorView {
                 rejected_action_ticket,
             );
             self.session_grid.pending_session_ticket = pending_session_ticket;
+            if let Some(outcome) = session_outcome {
+                self.session_grid
+                    .heartbeat
+                    .finish_request(outcome == SessionTicketOutcome::Consumed);
+            }
             match session_outcome {
                 Some(SessionTicketOutcome::Consumed) => {
                     visible_change |= replace_status(&mut self.status, "session request consumed");
@@ -347,6 +358,7 @@ impl EditorView {
             .is_some_and(|status| status.device_fault.load(Relaxed))
         {
             self.session_grid.routes.clear();
+            self.session_grid.heartbeat.stop();
             self.audio_pub.pending_audio_commands.clear();
             self.audio_pub.pending_metronome_ticket = None;
             self.session_grid.pending_session_ticket = None;
@@ -365,6 +377,7 @@ impl EditorView {
             .is_some_and(|status| status.render_fault.load(Relaxed))
         {
             self.session_grid.routes.clear();
+            self.session_grid.heartbeat.stop();
             self.audio_pub.pending_audio_commands.clear();
             self.audio_pub.pending_metronome_ticket = None;
             self.audio_pub.pending_seek_ticket = None;
@@ -433,6 +446,7 @@ impl EditorView {
             }
         } else {
             self.session_grid.routes.clear();
+            self.session_grid.heartbeat.stop();
         }
         visible_change
     }
